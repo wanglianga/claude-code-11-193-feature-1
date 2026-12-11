@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "preview": "vite preview --host 127.0.0.1 --port 8765 --strictPort",
     "serve:dist": "node tests/serve-dist.cjs 8765",
-    "acceptance": "node tests/acceptance.cjs"
+    "acceptance": "node tests/acceptance.cjs",
+    "acceptance:realtime": "node tests/acceptance-realtime.cjs"
   },
   "dependencies": {
     "react": "19.1.0",

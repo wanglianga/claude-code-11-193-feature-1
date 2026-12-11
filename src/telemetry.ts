@@ -101,9 +101,13 @@ export const telemetry = new DeskTelemetry();
 
 export interface SeatDeskApi {
   telemetry: DeskTelemetry;
+  /** 实时库存控制器（仅在接入实时模式后有消息流；始终存在）。 */
+  realtime?: unknown;
   getReserved: () => string[];
   getSelection: () => string[];
   getFocus: () => { level: Level; row: number; col: number };
+  /** 与点击“确认预留”完全相同的入口（含实时库存失效座位拒绝逻辑）。 */
+  reserve?: () => void;
 }
 
 declare global {

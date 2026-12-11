@@ -37,6 +37,19 @@ const server = http.createServer((req, res) => {
     }
     fs.readFile(filePath, (err, data) => {
       if (err) {
+        // 目录请求（如 /inventory/）返回目录下的 index.html。
+        if (err.code === 'EISDIR') {
+          fs.readFile(path.join(filePath, 'index.html'), (e2, html) => {
+            if (e2) {
+              res.writeHead(404);
+              res.end('not found');
+              return;
+            }
+            res.writeHead(200, { 'Content-Type': MIME['.html'] });
+            res.end(html);
+          });
+          return;
+        }
         // SPA 兜底
         fs.readFile(path.join(root, 'index.html'), (e2, html) => {
           if (e2) {

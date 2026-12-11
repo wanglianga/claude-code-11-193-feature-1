@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>实时库存 · 另一售票端</title>
+    <style>
+      body { font: 16px system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif; margin: 18px; color: #172825; background: #f8faf7; }
+      button, select { margin: 3px; padding: .3rem .6rem; }
+      button:disabled { opacity: .45; }
+      output { display: block; min-height: 1.3em; margin: .35rem 0; }
+      #map, .pane { border: 1px solid #546966; max-width: 100%; width: 700px; height: 315px; overflow: hidden; background: #eef3ee; position: relative; touch-action: none; }
+      .layer { position: absolute; left: 0; top: 0; will-change: transform; }
+      .seat { position: absolute; left: 0; top: 0; width: 24px; height: 21px; margin: 0; padding: 0; font: 10px system-ui; background: #cce7d7; border: 1px solid #789088; }
+      .seat.sold { background: #ac5938; color: white; }
+      .seat.hot { outline: 2px solid #2942ad; z-index: 2; }
+      .maps { display: flex; gap: 8px; }
+      .maps .pane { width: 345px; }
+      .paper { background: white; margin: 12px 0; padding: 14mm; box-sizing: border-box; width: 190mm; }
+      .paper small { line-height: 1.35; display: block; columns: 3; white-space: pre-wrap; font: 8pt monospace; }
+      @page { size: A4; margin: 7mm; }
+      @media print { body { margin: 0; } body > header, body > output { display: none !important; } .paper { break-after: page; margin: 0; width: auto; min-height: 245mm; padding: 4mm; } .paper:last-child { break-after: auto; } }
+      .relay { font-size: 13px; color: #1f6f5b; }
+      .relay.off { color: #b3261e; }
+      .back-link { font-size: 13px; }
+      .scenario-note { font-size: 12.5px; color: #41564f; max-width: 720px; line-height: 1.5; }
+    </style>
+  </head>
+  <body>
+    <h1>实时库存 · 另一售票端（演练源）</h1>
+    <p class="scenario-note">
+      本页是题目随附的网络售票端复刻：Worker <code>sales.js</code> 产生含「楼层/排(1基)/座号(1基)、该座递增修订号、可售状态」的更新。
+      所有批次除驱动本页简图外，还经 <code>BroadcastChannel('theatre-inventory-feed-v1')</code> 实时转发给同站打开的座席台
+      （<a class="back-link" href="../index.html">返回座席台 /</a>，座席台点“开启实时库存模式”或用 <code>/?mode=realtime</code> 打开）。
+      先点 R1-1 和 R1-2，再操作单座锁定、切楼和断线重连；风暴共 512 条、分批到达；拖动座图可横移。
+    </p>
+    <header>
+      <button id="floor" type="button">切楼</button>
+      <button id="one" type="button">单座锁定</button>
+      <button id="storm" type="button">发送更新风暴（512 条）</button>
+      <button id="storm-row" type="button">对照A 同排集中</button>
+      <button id="storm-scatter" type="button">对照B 两层散布+旧消息</button>
+      <button id="disconnect" type="button">断线（本端接收）</button>
+      <button id="connect" type="button">重连（快照补齐）</button>
+    </header>
+    <div id="map"></div>
+    <button id="confirm" type="button">确认预留</button>
+    <output id="status"></output>
+    <output id="receipt"></output>
+    <output id="relay-status" class="relay">转发通道：连接中（BroadcastChannel）</output>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

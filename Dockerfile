@@ -10,6 +10,8 @@ COPY package.json package-lock.json* .npmrc ./
 RUN if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi
 
 COPY tsconfig.json vite.config.ts index.html ./
+# public/ 含随附的 /inventory 另一售票端（sales.js + 演练页），Vite 会原样拷入 dist/inventory
+COPY public ./public
 COPY src ./src
 RUN npm run build
 

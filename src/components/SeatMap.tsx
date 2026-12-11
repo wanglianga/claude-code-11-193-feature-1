@@ -7,6 +7,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type KeyboardEvent as ReactKeyboardEvent,
   type RefObject,
 } from 'react';
@@ -27,6 +28,7 @@ import {
   type SeatKind,
 } from '../model/theatre';
 import { telemetry } from '../telemetry';
+import { realtime } from '../realtime/RealtimeController';
 
 export interface SeatMapHandle {
   /** 把目标座移动到锚点位置（按钮/排跳转使用），并更新焦点坐标。 */
@@ -89,6 +91,10 @@ interface SeatButtonProps {
   className: string;
   label: string;
   pressed: boolean;
+  /** 实时库存投影：'locked'=网络锁定 'open'=可售（有修订记录） 'none'=无库存消息。 */
+  invState: 'locked' | 'open' | 'none';
+  /** 草选组内被实时库存锁定的冲突座。 */
+  conflict: boolean;
   title?: string;
   onSelect: (row: number, col: number) => void;
 }
@@ -96,9 +102,10 @@ interface SeatButtonProps {
 /**
  * 单个座位按钮。React.memo 保证拖动期间只有视口窗口变化时才挂载/卸载边缘座位，
  * 已存在的座位节点不参与重渲染（拖动位移直接写 layer transform，不走 React）。
+ * 实时库存批次到达时，只有 invState/conflict 等原始 props 变化的座位会真正重渲染。
  */
 const SeatButton = memo(function SeatButton(props: SeatButtonProps) {
-  const { keyId, level, row, col, kind, left, top, className, label, pressed, title, onSelect } = props;
+  const { keyId, level, row, col, kind, left, top, className, label, pressed, invState, conflict, title, onSelect } = props;
   return (
     <button
       type="button"
@@ -107,6 +114,8 @@ const SeatButton = memo(function SeatButton(props: SeatButtonProps) {
       data-row={row}
       data-col={col}
       data-kind={kind}
+      data-inv={invState}
+      data-conflict={conflict ? 'true' : undefined}
       className={className}
       style={{ left, top }}
       aria-label={label}
@@ -141,6 +150,10 @@ export const SeatMap = forwardRef<SeatMapHandle, SeatMapProps>(function SeatMap(
   const firstFocusEffect = useRef(true);
 
   const [range, setRange] = useState<ViewRange>({ c0: 0, r0: 0, c1: 31, r1: 19 });
+
+  // 实时库存账本版本：每批消息经修订闸门应用后自增，驱动座位 data-inv / 锁定样式投影。
+  // 拖动位移仍直写 transform，不经过 React；这里的重渲染只影响库存属性变化的座位。
+  const invVersion = useSyncExternalStore(realtime.store.subscribe, realtime.store.getVersion);
 
   const applyTransform = useCallback(() => {
     const layer = layerRef.current;
@@ -356,6 +369,31 @@ export const SeatMap = forwardRef<SeatMapHandle, SeatMapProps>(function SeatMap(
     el?.focus({ preventScroll: true });
   }, [focusKey]);
 
+  // 库存投影真实提交到 DOM 后，统计逐座“实际更新到画面”的次数与接收→上屏等待。
+  // 用 MutationObserver 只监听 data-inv 属性变化（不做每帧/每批全量扫描）；
+  // 图层随切楼以 key 重建，因此 effect 依赖 level 重新观察新图层；新挂载座位的初始
+  // data-inv 属于插入时的初始属性，不会计为一次更新。
+  useLayoutEffect(() => {
+    const layer = layerRef.current;
+    if (!layer || typeof MutationObserver === 'undefined') return;
+    const mo = new MutationObserver((mutations) => {
+      const paintedAt = performance.now();
+      const changes: Array<{ key: string; paintedAt: number }> = [];
+      const seen = new Set<string>();
+      for (const m of mutations) {
+        const el = m.target as HTMLElement;
+        const key = el.getAttribute?.('data-seat');
+        if (key && !seen.has(key)) {
+          seen.add(key);
+          changes.push({ key, paintedAt });
+        }
+      }
+      if (changes.length > 0) realtime.store.observePaintChanges(changes);
+    });
+    mo.observe(layer, { attributes: true, attributeFilter: ['data-inv'], subtree: true });
+    return () => mo.disconnect();
+  }, [level]);
+
   const handleKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     const targetIsMap = e.target === e.currentTarget;
     if (e.key === 'Enter' || e.key === ' ') {
@@ -410,6 +448,14 @@ export const SeatMap = forwardRef<SeatMapHandle, SeatMapProps>(function SeatMap(
     for (let col = range.c0; col <= range.c1; col += 1) {
       const keyId = seatKey(level, row, col);
       const kind = seatKind(level, row, col);
+      const invSeat = realtime.enabled ? realtime.store.get(keyId) : undefined;
+      const invState: 'locked' | 'open' | 'none' = invSeat
+        ? invSeat.locked
+          ? 'locked'
+          : 'open'
+        : 'none';
+      const invLocked = invState === 'locked';
+      const conflict = selectedSet.has(keyId) && invLocked;
       const classes = [
         'seat',
         reserved.has(keyId) ? 'sold' : '',
@@ -417,15 +463,21 @@ export const SeatMap = forwardRef<SeatMapHandle, SeatMapProps>(function SeatMap(
         kind === 'companion' ? 'companion' : '',
         selectedSet.has(keyId) ? 'selected' : '',
         keyId === focusedKey ? 'focused' : '',
+        invLocked ? 'inv-locked' : '',
+        conflict ? 'inv-conflict' : '',
       ]
         .filter(Boolean)
         .join(' ');
-      const title =
+      const baseTitle =
         kind === 'wheel'
           ? '轮椅位：与登记陪同位（第6号）成对预留/退回'
           : kind === 'companion'
             ? '轮椅登记陪同位：与第5号轮椅位成对预留/退回'
             : undefined;
+      const invTitle = invSeat
+        ? `实时库存修订 r${invSeat.revision}：${invLocked ? '网络已锁/停售' : '可售'}`
+        : undefined;
+      const title = [baseTitle, invTitle].filter(Boolean).join('；') || undefined;
       seats.push(
         <SeatButton
           key={keyId}
@@ -439,6 +491,8 @@ export const SeatMap = forwardRef<SeatMapHandle, SeatMapProps>(function SeatMap(
           className={classes}
           label={`第${row + 1}排${col + 1}号`}
           pressed={selectedSet.has(keyId)}
+          invState={invState}
+          conflict={conflict}
           title={title}
           onSelect={onSeatSelect}
         />,
